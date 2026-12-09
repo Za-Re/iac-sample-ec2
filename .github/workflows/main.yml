@@ -1,0 +1,61 @@
+# Thin caller. After merge: plan again and save it, then apply that saved plan behind an environment approval.
+name: main
+on:
+  push:
+    branches: [main]
+    paths: ["layers/ec2/**"]
+  workflow_dispatch: {}   # manual run: plans main again, then applies behind the sandbox approval
+
+permissions: {}
+
+jobs:
+  find-pr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+    steps:
+      - id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Right after a merge GitHub may not have linked the commit to its PR yet: retry for up to a minute.
+          n=""
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              n="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0].number // empty')"
+              [ -n "$n" ] && break
+              echo "PR not linked yet (try $i), waiting 5 s"; sleep 5
+            done
+          fi
+          echo "PR number: ${n:-none (manual run or not linked)}"
+          echo "number=${n}" >> "$GITHUB_OUTPUT"
+
+  plan:
+    uses: Za-Re/iac-central/.github/workflows/plan.yml@66f670cb35dac532776070107b43282bcb91618f
+    with:
+      layer: layers/ec2
+      mode: post-merge
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+
+  apply:
+    needs: [find-pr, plan]
+    # Always called: with no changes it only reports "no infrastructure changes needed".
+    uses: Za-Re/iac-central/.github/workflows/apply.yml@66f670cb35dac532776070107b43282bcb91618f
+    with:
+      layer: layers/ec2
+      environment: sandbox
+      plan_run_id: ${{ github.run_id }}
+      needs_replace_label: ${{ needs.plan.outputs.needs_replace_label }}
+      pr_number: ${{ needs.find-pr.outputs.number }}
+      has_changes: ${{ needs.plan.outputs.has_changes }}
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
+      pull-requests: read

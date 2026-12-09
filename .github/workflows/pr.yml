@@ -1,0 +1,18 @@
+# Thin caller. On a pull request: preview plan only. Never applies.
+name: pr
+on:
+  pull_request:
+    paths: ["layers/ec2/**"]
+
+permissions: {}
+
+jobs:
+  plan:
+    uses: Za-Re/iac-central/.github/workflows/plan.yml@66f670cb35dac532776070107b43282bcb91618f
+    with:
+      layer: layers/ec2
+      mode: pr
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
